@@ -1,0 +1,36 @@
+name: Build APK desde ZIP
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Descomprimir proyecto
+        run: |
+          unzip -q -o chat-maker-pro.zip
+          cp -r chat-maker-pro/android chat-maker-pro/backend chat-maker-pro/render.yaml chat-maker-pro/README.md chat-maker-pro/.gitignore .
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+      - name: Build debug APK
+        run: gradle -p android assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chat-maker-pro-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Guardar archivos extraídos en el repositorio
+        if: always()
+        run: |
+          git config user.name "build-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add android backend render.yaml README.md .gitignore
+          git commit -m "Archivos extraídos del zip" || true
+          git push || true
