@@ -1,90 +1,36 @@
-
 name: Build APK desde ZIP
-
 on:
   push:
   workflow_dispatch:
-
-permissions:
-  contents: read
-
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Descargar repositorio
         uses: actions/checkout@v4
-
       - name: Comprobar y descomprimir ZIP
         run: |
           set -e
-
-          if [ ! -f "chat-maker-pro.zip" ]; then
-            echo "ERROR: No existe chat-maker-pro.zip"
-            ls -la
-            exit 1
-          fi
-
-          mkdir -p extracted
-          unzip -q -o chat-maker-pro.zip -d extracted
-
-          echo "Contenido del ZIP:"
-          find extracted -maxdepth 4 -type f | head -100
-
-      - name: Detectar proyecto Android
-        run: |
-          set -e
-
-          SETTINGS=$(find extracted -type f \
-            \( -name settings.gradle -o -name settings.gradle.kts \) \
-            -print -quit)
-
-          if [ -z "$SETTINGS" ]; then
-            echo "ERROR: No se encontró settings.gradle"
-            exit 1
-          fi
-
-          ANDROID_DIR=$(dirname "$SETTINGS")
-
-          echo "Proyecto Android: $ANDROID_DIR"
-          echo "ANDROID_DIR=$ANDROID_DIR" >> "$GITHUB_ENV"
-
-      - name: Configurar Java
-        uses: actions/setup-java@v4
+          ZIP=$(ls chat-maker-pro*.zip 2>/dev/null | head -n 1 || true)
+          if [ -z "$ZIP" ]; then echo "ERROR: no hay ningun chat-maker-pro*.zip"; ls -la; exit 1; fi
+          echo "Usando: $ZIP"
+          rm -rf _src && mkdir _src
+          unzip -q -o "$ZIP" -d _src
+          ANDROID=$(find _src -maxdepth 3 -type d -name android | head -n 1)
+          if [ -z "$ANDROID" ]; then echo "ERROR: el zip no tiene carpeta android"; exit 1; fi
+          rm -rf android
+          cp -r "$ANDROID" android
+          ls android
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
-
-      - name: Configurar Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.7
-
       - name: Compilar APK
-        run: |
-          gradle -p "$ANDROID_DIR" assembleDebug --stacktrace
-
-      - name: Preparar APK
-        run: |
-          set -e
-
-          mkdir -p output
-
-          APK=$(find "$ANDROID_DIR" \
-            -path '*/build/outputs/apk/debug/*.apk' \
-            -type f -print -quit)
-
-          if [ -z "$APK" ]; then
-            echo "ERROR: No se generó ningún APK"
-            exit 1
-          fi
-
-          cp "$APK" output/ChatMakerPro.apk
-
-      - name: Descargar APK
-        uses: actions/upload-artifact@v4
+        run: gradle -p android assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
         with:
-          name: Chat-Maker-Pro-APK
-          path: output/ChatMakerPro.apk
-          if-no-files-found: error
+          name: chat-maker-pro-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
