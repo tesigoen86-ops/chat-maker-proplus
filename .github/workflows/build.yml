@@ -1,0 +1,45 @@
+name: Build APK desde ZIP
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+      - name: Comprobar y descomprimir ZIP
+        run: |
+          set -e
+          ZIP=$(ls chat-maker-pro*.zip 2>/dev/null | head -n 1 || true)
+          if [ -z "$ZIP" ]; then echo "ERROR: no hay ningun chat-maker-pro*.zip"; ls -la; exit 1; fi
+          echo "Usando: $ZIP"
+          rm -rf _src && mkdir _src
+          unzip -q -o "$ZIP" -d _src
+          ANDROID=$(find _src -maxdepth 3 -type d -name android | head -n 1)
+          if [ -z "$ANDROID" ]; then echo "ERROR: el zip no tiene carpeta android"; exit 1; fi
+          rm -rf android
+          cp -r "$ANDROID" android
+          ls android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+      - name: Compilar APK
+        run: |
+          set -o pipefail
+          gradle -p android assembleDebug --console=plain 2>&1 | tee build.log
+      - name: ERRORES (haz captura de este paso)
+        if: failure()
+        run: |
+          echo "=========== ERRORES DE CODIGO ==========="
+          grep -E "^e: " build.log | head -30 || true
+          echo "=========== RESUMEN ==========="
+          grep -A6 "What went wrong" build.log | head -20 || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chat-maker-pro-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
