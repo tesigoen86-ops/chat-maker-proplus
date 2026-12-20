@@ -1,0 +1,82 @@
+name: Build APK desde ZIP
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '*.zip'
+      - '.github/workflows/build-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Encontrar y descomprimir el ZIP del proyecto
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ZIP_FILE="$(find . -maxdepth 1 -type f -iname '*.zip' -print -quit)"
+          if [ -z "$ZIP_FILE" ]; then
+            echo "::error::No se encontró ningún archivo ZIP en la raíz del repositorio."
+            echo "Archivos disponibles:"
+            ls -la
+            exit 1
+          fi
+
+          echo "ZIP encontrado: $ZIP_FILE"
+          mkdir -p "$RUNNER_TEMP/chatmaker-extract"
+          unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/chatmaker-extract"
+
+          PROJECT_DIR="$(find "$RUNNER_TEMP/chatmaker-extract" -type f -name 'settings.gradle.kts' -printf '%h\n' | while read -r d; do
+            if [ -f "$d/app/build.gradle.kts" ]; then
+              echo "$d"
+              break
+            fi
+          done)"
+
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "::error::El ZIP no contiene una carpeta Android válida con settings.gradle.kts y app/build.gradle.kts."
+            find "$RUNNER_TEMP/chatmaker-extract" -maxdepth 4 -type f | head -200
+            exit 1
+          fi
+
+          echo "Proyecto Android encontrado en: $PROJECT_DIR"
+          cp -a "$PROJECT_DIR/." "$GITHUB_WORKSPACE/"
+
+          if [ ! -f android/settings.gradle.kts ] || [ ! -f android/app/build.gradle.kts ]; then
+            echo "::error::No se encontró la estructura android/ esperada en la raíz."
+            ls -la
+            exit 1
+          fi
+
+      - name: Configurar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Configurar Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Ejecutar pruebas
+        run: gradle -p android testDebugUnitTest --stacktrace
+
+      - name: Compilar APK
+        run: gradle -p android assembleDebug --stacktrace
+
+      - name: Publicar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChatMakerPro-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
